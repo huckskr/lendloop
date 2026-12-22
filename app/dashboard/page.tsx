@@ -15,6 +15,8 @@ type Tab = "browse" | "listings" | "requests" | "incoming" | "admin";
 export default function Dashboard() {
   const { isLoading, me, error } = useStoreUser();
   const [tab, setTab] = useState<Tab>("browse");
+  const incomingLoans = useQuery(api.loans.incoming, me ? {} : "skip");
+  const pendingIncoming = incomingLoans?.filter((l) => l.status === "pending").length ?? 0;
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // Wraps every mutation so server-side rule violations show up as a friendly message.
@@ -27,33 +29,41 @@ export default function Dashboard() {
     }
   };
 
-  const tabs: [Tab, string][] = [
+  const tabs: [Tab, string, number?][] = [
     ["browse", "All tools"],
     ["listings", "My listings"],
     ["requests", "My requests"],
-    ["incoming", "Incoming requests"],
+    ["incoming", "Incoming requests", pendingIncoming],
   ];
   if (me?.role === "admin") tabs.push(["admin", "Admin"]);
 
   return (
     <>
       <Header />
-      <main className="container">
+      <main className="container" style={{ paddingBottom: 48 }}>
         {error ? (
           <div className="notice notice-error">{error}</div>
         ) : isLoading || !me ? (
           <p className="muted">Loading…</p>
         ) : (
           <>
-            <p className="muted">
-              Hi {me.name.split(" ")[0]}
-              {me.trustedLender && <span className="badge">Trusted Lender</span>}
-              {me.role === "admin" && <span className="badge badge-admin">Admin</span>}
-            </p>
+            <div className="dash-head">
+              <h1>
+                Hi {me.name.split(" ")[0]}
+                {me.trustedLender && <span className="badge">Trusted Lender</span>}
+                {me.role === "admin" && <span className="badge badge-admin">Admin</span>}
+              </h1>
+              {pendingIncoming > 0 && (
+                <span className="muted small">
+                  {pendingIncoming} request{pendingIncoming === 1 ? "" : "s"} waiting for you
+                </span>
+              )}
+            </div>
             <div className="tabs" role="tablist">
-              {tabs.map(([key, label]) => (
+              {tabs.map(([key, label, count]) => (
                 <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "tab active" : "tab"} onClick={() => setTab(key)}>
                   {label}
+                  {count ? <span className="count">{count}</span> : null}
                 </button>
               ))}
             </div>
@@ -87,7 +97,7 @@ function Browse({ run, isAdmin }: { run: Run; isAdmin: boolean }) {
 
   return (
     <section>
-      <div className="row">
+      <div className="row" style={{ marginBottom: 14 }}>
         <label className="small muted" htmlFor="cat">Category</label>
         <select id="cat" value={category} onChange={(e) => setCategory(e.target.value as Category | "")}>
           <option value="">All</option>
@@ -103,7 +113,8 @@ function Browse({ run, isAdmin }: { run: Run; isAdmin: boolean }) {
       ) : (
         <ul className="grid">
           {tools.map((t) => (
-            <li key={t._id} className="card">
+            <li key={t._id} className="card tool-card">
+              <span className={`cat-dot cat-${t.category}`} aria-hidden />
               <div className="row between">
                 <strong>{t.name}</strong>
                 <span className={t.available ? "status status-approved" : "status status-pending"}>
@@ -163,7 +174,7 @@ function Listings({ run }: { run: Run }) {
 
   return (
     <section className="two-col">
-      <div>
+      <div className="panel">
         <h3>List a tool</h3>
         <ToolForm submitLabel="Add listing" onSubmit={(v) => run(() => create(v), "Listing added.")} />
       </div>

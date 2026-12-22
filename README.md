@@ -4,6 +4,8 @@
 
 Stack: **Next.js 16 (App Router) · TypeScript · Clerk · Convex · n8n (self-hosted, Docker)**
 
+**Live demo:** https://lendloop-blush-gamma.vercel.app (Vercel + Convex + Clerk development instance; sign up with any email). The hosted demo has no public n8n instance attached, so loans there show "Notification skipped (automation off)". The workflows are exercised locally with Docker as described below.
+
 - Public landing page with a read-only list of available tools (name + category only, no owner data).
 - Signed-in users list tools, request them for a date range, approve/decline requests on their own tools, and mark loans returned.
 - Admins remove any listing, see all loans, and mark lenders as **Trusted Lender**.
