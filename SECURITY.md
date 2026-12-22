@@ -12,6 +12,8 @@
 | Silent automation failure | Convex retries with exponential backoff, then records `notification_failed` on the loan. n8n answers 500 on delivery errors, HTTP nodes retry, and every failed execution triggers the error workflow. |
 | Leaking personal data | See below. Error responses are generic (`unauthorized`). The reason is logged server-side only. |
 | Secrets in source control | Secrets only in Convex env vars and the n8n container env. Workflows reference `$env` names. `.env*` are git-ignored. |
+| Spam or abuse by a signed-in user | At most 5 open requests per borrower, 30-day maximum loans, length limits on every text field. |
+| Untraceable admin actions | Every privileged action is written to `auditLog` in the same transaction as the change. |
 | Information disclosure via the UI | Errors shown to users are the `ConvexError` messages written for users, never stack traces. |
 
 ## Data minimization

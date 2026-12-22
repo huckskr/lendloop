@@ -16,22 +16,17 @@ Stack: **Next.js 16 (App Router) · TypeScript · Clerk · Convex · n8n (self-h
 
 ## Architecture
 
-```
- Browser (Next.js App Router, client components)
-   │  Clerk session ──► JWT (template "convex")
-   ▼
- Convex (queries / mutations)            ── RBAC on every function (convex/lib/auth.ts)
-   │  mutation commits ─► scheduler ─► internal action notify.sendLoanEvent
-   │                                     │  POST, HMAC-signed, retries w/ backoff
-   │                                     ▼
-   │                                   n8n  "Loan request notifications"  ─► email/Slack/mock
-   │
-   │  HTTP actions (convex/http.ts)  ◄── n8n "Daily overdue reminders" (09:00 UTC)
-   │    GET  /automation/overdue-loans       (signed)
-   │    POST /automation/reminder-status     (signed, idempotent)
-   ▼
- automationEvents table  ─► "Notification sent 3 min ago" on each loan
-                                          n8n "Error handler" ◄── any failed execution
+```mermaid
+flowchart LR
+  B["Browser<br/>Next.js App Router"] -- "Clerk JWT (template: convex)" --> C["Convex<br/>queries & mutations<br/>RBAC in every function"]
+  C -- "scheduler → notify.sendLoanEvent<br/>HMAC-signed POST, retries + backoff" --> N1["n8n: Loan request notifications"]
+  N1 --> M["Email / Slack / mock"]
+  N2["n8n: Daily overdue reminders<br/>09:00 UTC"] -- "signed GET /automation/overdue-loans" --> H["Convex HTTP actions"]
+  N2 -- "signed POST /automation/reminder-status<br/>(idempotent)" --> H
+  H --> C
+  C --> A[("automationEvents<br/>auditLog")]
+  N1 -. "on failure" .-> E["n8n: Error handler"]
+  N2 -. "on failure" .-> E
 ```
 
 | Path | What it is |
@@ -44,11 +39,12 @@ Stack: **Next.js 16 (App Router) · TypeScript · Clerk · Convex · n8n (self-h
 | `convex/tools.ts`, `convex/loans.ts`, `convex/users.ts` | Business logic + authorization |
 | `convex/notify.ts` | Convex → n8n signed webhook with retries and visible failure |
 | `convex/automation.ts`, `convex/http.ts` | n8n → Convex signed endpoints, idempotent write-back |
+| `convex/lib/audit.ts`, `convex/seed.ts` | Admin audit trail; local demo data |
 | `convex/lib/hmac.ts` | Shared HMAC-SHA256 sign/verify (Web Crypto, constant-time compare, 5-min replay window) |
 | `n8n/workflows/*.json` | Exported workflows (no secrets inside) |
 | `n8n/docker-compose.yml` | Self-hosted n8n |
 | `.github/workflows/ci.yml` | Typecheck, tests and a check that workflow JSON holds no inline secrets |
-| `convex/lendloop.test.ts` | 15 tests: RBAC, loan state machine, payload minimization, signatures, retries, idempotency |
+| `convex/lendloop.test.ts` | 18 tests: RBAC, loan state machine, payload minimization, signatures, retries, idempotency |
 
 ### Data model
 
@@ -74,6 +70,15 @@ Loan state machine (enforced server-side): `pending → approved | declined | ca
 
 Admins are bootstrapped from the `ADMIN_EMAILS` Convex env var, and only when Clerk reports the email as **verified**. They can also be set from the CLI with the internal mutation `users:setRole`, which no client can call.
 
+### Extras beyond the brief
+
+- **Automation activity on every loan** (the bonus): "Notification sent 3 min ago", "Reminder sent 2 h ago", or a visible failure.
+- **Admin audit log**: removing a listing, changing Trusted Lender status and role changes are written to an append-only `auditLog` in the same transaction, and shown on the Admin tab.
+- **Abuse guard**: a borrower can hold at most 5 open requests; requests are capped at 30 days and validated server-side.
+- **Pending-request badge** on the Incoming tab, so lenders see what waits for them.
+- **Live deployment** on Vercel with Convex and Clerk, and CI on every push (typecheck, tests, a check that workflow JSON holds no inline secrets).
+- **Local demo data**: `npx convex run seed:demo` adds two demo neighbours and five tools.
+
 ---
 
 ## Local setup
@@ -85,6 +90,7 @@ Requirements: Node 20+, Docker, a free Clerk account and a free Convex account.
 ```bash
 npm install
 npx convex dev            # creates a dev deployment, writes NEXT_PUBLIC_CONVEX_URL to .env.local, regenerates convex/_generated
+npx convex run seed:demo  # optional: demo neighbours and tools
 ```
 
 ### 2. Clerk
@@ -194,7 +200,7 @@ See [SECURITY.md](./SECURITY.md) for the full reasoning. In short:
 - **Signed both ways.** HMAC-SHA256 with separate secrets per direction, timestamp window, constant-time comparison, path and method bound into the inbound signature, and request size limits.
 - **Secrets** live in Convex env vars and the n8n container environment. Exported workflow JSON holds only env var *names*. `.env*` files are git-ignored.
 - **Reliable, not silent.** Retries with backoff in both directions, idempotency keys on every write-back, an error workflow, and failures shown on the loan.
-- **Auditability.** Soft-deleted listings, loan timestamps (`decidedAt`, `returnedAt`), and an `automationEvents` trail per loan.
+- **Auditability.** Soft-deleted listings, loan timestamps (`decidedAt`, `returnedAt`), an `automationEvents` trail per loan, and an admin `auditLog`.
 
 ## What I'd change for production
 

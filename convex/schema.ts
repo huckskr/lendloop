@@ -51,6 +51,20 @@ export default defineSchema({
     .index("by_lender", ["lenderId"])
     .index("by_status_end", ["status", "endDate"]),
 
+  // Append-only record of privileged (admin/ops) actions: who did what to which record, and when.
+  auditLog: defineTable({
+    actorId: v.optional(v.id("users")), // undefined = ops via CLI (internal mutation)
+    action: v.union(
+      v.literal("listing.removed_by_admin"),
+      v.literal("lender.trusted"),
+      v.literal("lender.untrusted"),
+      v.literal("role.changed"),
+    ),
+    targetType: v.union(v.literal("tool"), v.literal("user")),
+    targetId: v.string(),
+    detail: v.optional(v.string()),
+  }),
+
   // Audit trail of automation activity. idempotencyKey is unique by convention:
   // every writer checks the index first, so retries never create duplicates.
   automationEvents: defineTable({

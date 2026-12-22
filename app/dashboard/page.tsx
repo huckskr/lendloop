@@ -8,7 +8,14 @@ import { Header } from "@/components/Header";
 import { LoanList } from "@/components/LoanList";
 import { ToolForm } from "@/components/ToolForm";
 import { useStoreUser } from "@/components/useStoreUser";
-import { CATEGORY_LABELS, CONDITION_LABELS, errorMessage, type Category } from "@/lib/labels";
+import { CATEGORY_LABELS, CONDITION_LABELS, errorMessage, timeAgo, type Category } from "@/lib/labels";
+
+const AUDIT_LABELS: Record<string, string> = {
+  "listing.removed_by_admin": "Listing removed",
+  "lender.trusted": "Marked Trusted Lender",
+  "lender.untrusted": "Trusted Lender removed",
+  "role.changed": "Role changed",
+};
 
 type Tab = "browse" | "listings" | "requests" | "incoming" | "admin";
 
@@ -68,7 +75,7 @@ export default function Dashboard() {
               ))}
             </div>
             {notice && (
-              <div className={`notice notice-${notice.kind}`} onClick={() => setNotice(null)}>
+              <div role="status" aria-live="polite" className={`notice notice-${notice.kind}`} onClick={() => setNotice(null)}>
                 {notice.text}
               </div>
             )}
@@ -250,6 +257,7 @@ function Incoming({ run }: { run: Run }) {
 function Admin({ run }: { run: Run }) {
   const loans = useQuery(api.loans.adminListAll);
   const lenders = useQuery(api.users.listLenders);
+  const auditLog = useQuery(api.users.auditLog);
   const setTrusted = useMutation(api.users.setTrustedLender);
   return (
     <section className="two-col">
@@ -268,6 +276,26 @@ function Admin({ run }: { run: Run }) {
                 <button className="btn" onClick={() => run(() => setTrusted({ userId: u._id, trusted: !u.trustedLender }))}>
                   {u.trustedLender ? "Remove trusted" : "Mark trusted"}
                 </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <h3 style={{ marginTop: 24 }}>Audit log</h3>
+        {auditLog === undefined ? (
+          <p className="muted">Loading…</p>
+        ) : auditLog.length === 0 ? (
+          <p className="muted small">No admin actions yet.</p>
+        ) : (
+          <ul className="list">
+            {auditLog.map((e) => (
+              <li key={e._id} className="card small">
+                <span>
+                  <strong>{AUDIT_LABELS[e.action] ?? e.action}</strong>
+                  {e.detail && <> · {e.detail}</>}
+                </span>
+                <span className="muted">
+                  by {e.actor} · {timeAgo(e.at)}
+                </span>
               </li>
             ))}
           </ul>

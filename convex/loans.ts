@@ -6,6 +6,8 @@ import { firstName, forbid, invalid, requireAdmin, requireUser } from "./lib/aut
 import { daysBetween, isValidDate, todayUTC } from "./lib/dates";
 
 export const MAX_LOAN_DAYS = 30;
+/** Abuse guard: a borrower can have at most this many open (pending) requests at once. */
+export const MAX_PENDING_PER_BORROWER = 5;
 
 export type LoanEvent = "loan.requested" | "loan.approved" | "loan.declined" | "loan.returned" | "loan.cancelled";
 
@@ -64,6 +66,14 @@ export const request = mutation({
       .filter((q) => q.eq(q.field("borrowerId"), me._id))
       .first();
     if (duplicate) invalid("You already have a pending request for this tool.");
+
+    const myPending = await ctx.db
+      .query("loans")
+      .withIndex("by_borrower", (q) => q.eq("borrowerId", me._id))
+      .filter((q) => q.eq(q.field("status"), "pending"))
+      .take(MAX_PENDING_PER_BORROWER);
+    if (myPending.length >= MAX_PENDING_PER_BORROWER)
+      invalid(`You can have at most ${MAX_PENDING_PER_BORROWER} open requests. Cancel one or wait for an answer.`);
 
     const loanId = await ctx.db.insert("loans", {
       toolId,

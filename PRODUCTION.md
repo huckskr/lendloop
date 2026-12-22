@@ -11,9 +11,9 @@
 - Alerts in Slack/PagerDuty from the error workflow. Sentry for the frontend and Convex. Datadog dashboards for webhook latency and failure rate.
 
 **Security and compliance** (a must for a healthcare context)
-- Audit log of admin actions (who removed which listing, who changed trust status, when).
+- Extend the existing admin audit log: export it to an immutable store (e.g. CloudTrail Lake / S3 Object Lock), add user-facing actions, and alert on unusual admin activity.
 - Data retention and deletion: a user-deletion flow that anonymizes loans, plus a Clerk `user.deleted` webhook to sync.
-- Rate limiting on mutations (e.g. the Convex rate-limiter component) to stop request spam.
+- Proper rate limiting on all mutations (e.g. the Convex rate-limiter component), beyond today's cap of 5 open requests per borrower.
 - Real email delivery through a provider with a DPA (Postmark/SES), templates without personal data in subjects, and unsubscribe/notification preferences.
 - Pen test and dependency scanning in CI (npm audit / Dependabot, CodeQL), with branch protection.
 

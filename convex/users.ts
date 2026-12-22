@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { getCurrentUser, requireAdmin, firstName } from "./lib/auth";
+import { audit } from "./lib/audit";
 
 function adminEmails(): string[] {
   return (process.env.ADMIN_EMAILS ?? "")
@@ -28,17 +29,24 @@ export const store = mutation({
       const patch: Partial<typeof existing> = {};
       if (existing.name !== name) patch.name = name;
       if (existing.email !== email) patch.email = email;
-      if (isBootstrapAdmin && existing.role !== "admin") patch.role = "admin";
+      if (isBootstrapAdmin && existing.role !== "admin") {
+        patch.role = "admin";
+        await audit(ctx, { action: "role.changed", targetType: "user", targetId: existing._id, detail: "user -> admin (ADMIN_EMAILS)" });
+      }
       if (Object.keys(patch).length) await ctx.db.patch(existing._id, patch);
       return existing._id;
     }
-    return await ctx.db.insert("users", {
+    const userId = await ctx.db.insert("users", {
       tokenIdentifier: identity.tokenIdentifier,
       name,
       email,
       role: isBootstrapAdmin ? "admin" : "user",
       trustedLender: false,
     });
+    if (isBootstrapAdmin) {
+      await audit(ctx, { action: "role.changed", targetType: "user", targetId: userId, detail: "new user -> admin (ADMIN_EMAILS)" });
+    }
+    return userId;
   },
 });
 
@@ -74,10 +82,18 @@ export const listLenders = query({
 export const setTrustedLender = mutation({
   args: { userId: v.id("users"), trusted: v.boolean() },
   handler: async (ctx, { userId, trusted }) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
     const target = await ctx.db.get(userId);
     if (!target) throw new Error("User not found");
+    if (target.trustedLender === trusted) return;
     await ctx.db.patch(userId, { trustedLender: trusted });
+    await audit(ctx, {
+      actorId: admin._id,
+      action: trusted ? "lender.trusted" : "lender.untrusted",
+      targetType: "user",
+      targetId: userId,
+      detail: firstName(target.name),
+    });
   },
 });
 
@@ -91,6 +107,28 @@ export const setRole = internalMutation({
       .unique();
     if (!user) throw new Error("No user with that email has signed in yet");
     await ctx.db.patch(user._id, { role });
+    await audit(ctx, { action: "role.changed", targetType: "user", targetId: user._id, detail: `${user.role} -> ${role} (ops)` });
     return { userId: user._id, name: firstName(user.name), role };
+  },
+});
+
+/** Admin: the most recent privileged actions, newest first. */
+export const auditLog = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const entries = await ctx.db.query("auditLog").order("desc").take(50);
+    return await Promise.all(
+      entries.map(async (e) => {
+        const actor = e.actorId ? await ctx.db.get(e.actorId) : null;
+        return {
+          _id: e._id,
+          at: e._creationTime,
+          action: e.action,
+          actor: actor ? firstName(actor.name) : "ops (CLI)",
+          detail: e.detail,
+        };
+      }),
+    );
   },
 });

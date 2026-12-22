@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { categoryValidator, conditionValidator } from "./schema";
 import { firstName, forbid, invalid, requireAdmin, requireUser } from "./lib/auth";
 import { setLoanStatus } from "./loans";
+import { audit } from "./lib/audit";
 
 async function isOnLoan(ctx: QueryCtx, toolId: Id<"tools">): Promise<boolean> {
   const active = await ctx.db
@@ -145,9 +146,16 @@ export const remove = mutation({
 export const adminRemove = mutation({
   args: { toolId: v.id("tools") },
   handler: async (ctx, { toolId }) => {
-    await requireAdmin(ctx);
+    const admin = await requireAdmin(ctx);
     const tool = await ctx.db.get(toolId);
     if (!tool || tool.removedAt) invalid("Listing not found.");
     await softRemove(ctx, tool, "admin");
+    await audit(ctx, {
+      actorId: admin._id,
+      action: "listing.removed_by_admin",
+      targetType: "tool",
+      targetId: toolId,
+      detail: tool.name,
+    });
   },
 });

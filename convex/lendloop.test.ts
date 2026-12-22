@@ -283,3 +283,39 @@ describe("signature compatibility with n8n", () => {
     expect(await signPayload("s3cret", canonical)).toBe("v1=" + createHmac("sha256", "s3cret").update(canonical).digest("hex"));
   });
 });
+
+describe("abuse limits and audit trail", () => {
+  it("caps open requests per borrower", async () => {
+    const { t, alice, bob } = await setup();
+    const ids = [];
+    for (let i = 0; i < 6; i++) {
+      ids.push(
+        await alice.mutation(api.tools.create, { name: `Tool ${i}`, category: "other", condition: "good", description: "" }),
+      );
+    }
+    for (let i = 0; i < 5; i++) await bob.mutation(api.loans.request, { toolId: ids[i], startDate: isoDay(1), endDate: isoDay(2) });
+    await expect(bob.mutation(api.loans.request, { toolId: ids[5], startDate: isoDay(1), endDate: isoDay(2) })).rejects.toThrow(
+      /at most 5 open requests/,
+    );
+    expect(t).toBeDefined();
+  });
+
+  it("records admin actions and only shows them to admins", async () => {
+    const { bob, carol, toolId } = await setup();
+    const [lender] = await carol.query(api.users.listLenders, {});
+    await carol.mutation(api.users.setTrustedLender, { userId: lender._id, trusted: true });
+    await carol.mutation(api.users.setTrustedLender, { userId: lender._id, trusted: true }); // no-op, not logged twice
+    await carol.mutation(api.tools.adminRemove, { toolId });
+    await expect(bob.query(api.users.auditLog, {})).rejects.toThrow(/Admins only/);
+    const log = await carol.query(api.users.auditLog, {});
+    expect(log.map((e) => e.action)).toEqual(["listing.removed_by_admin", "lender.trusted", "role.changed"]);
+    expect(log[0]).toMatchObject({ actor: "Carol", detail: "Cordless drill" });
+  });
+
+  it("seeds local demo data once", async () => {
+    const t = convexTest(schema, modules);
+    expect(await t.mutation(internal.seed.demo, {})).toEqual({ users: 2, tools: 5 });
+    expect(await t.mutation(internal.seed.demo, {})).toEqual({ skipped: "already seeded" });
+    expect(await t.query(api.tools.listPublic, {})).toHaveLength(5);
+  });
+});
