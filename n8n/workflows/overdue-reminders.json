@@ -1,0 +1,272 @@
+{
+  "id": "LLoverdueRemind1",
+  "name": "LendLoop - Daily overdue reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "4c340691-52b2-453d-a4e0-b8f311e46446",
+      "name": "Every day 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Signs the GET to Convex: HMAC over `${timestamp}.GET.${path}.` (empty body).\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_N8N_TO_CONVEX_SECRET;\nconst base = ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '');\nif (!secret || !base) throw new Error('LENDLOOP_N8N_TO_CONVEX_SECRET / LENDLOOP_CONVEX_SITE_URL not configured');\nconst path = '/automation/overdue-loans';\nconst timestamp = Math.floor(Date.now() / 1000).toString();\nconst signature = 'v1=' + crypto.createHmac('sha256', secret).update(`${timestamp}.GET.${path}.`).digest('hex');\nreturn [{ json: { url: base + path, timestamp, signature } }];"
+      },
+      "id": "13d1efe7-e2cd-4682-ba8e-13451a61659b",
+      "name": "Sign overdue request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "731b3c50-c3ab-4de9-8199-f00988d468dc",
+      "name": "GET overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per overdue loan. Loans already reminded today are skipped (the write-back is\n// idempotent too, so a re-run of this workflow can never double-record).\nconst { today, loans } = $input.first().json;\nreturn (loans || [])\n  .filter((l) => !l.remindedToday)\n  .map((l) => ({ json: { ...l, today } }));"
+      },
+      "id": "de313d43-1657-4a34-9c47-ff749932310c",
+      "name": "One item per loan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// MOCK reminder channel (swap for Send Email / Slack / Discord). One failed send does not\n// stop the others: its status is written back as \"failed\" and shows on the loan.\nconst out = [];\nfor (const item of $input.all()) {\n  const l = item.json;\n  let status = 'sent';\n  try {\n    const masked = l.borrower.email.replace(/^(.).*(@.*)$/, '$1***$2');\n    const days = l.daysOverdue === 1 ? '1 day' : `${l.daysOverdue} days`;\n    console.log(`[LendLoop reminder] to=${masked} \"Hi ${l.borrower.firstName}, the ${l.toolName} was due back ${days} ago (${l.endDate}).\"`);\n  } catch (e) {\n    status = 'failed';\n  }\n  out.push({ json: { loanId: l.loanId, reminderDate: l.today, status, channel: 'mock-log' } });\n}\nreturn out;"
+      },
+      "id": "fd63f339-2ee9-48e7-97f9-e5f72a40df9e",
+      "name": "Send reminder (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Signs each write-back: HMAC over `${timestamp}.POST.${path}.${body}`. The body is sent\n// exactly as signed (raw string), so the signature matches byte for byte.\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_N8N_TO_CONVEX_SECRET;\nconst base = ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '');\nconst path = '/automation/reminder-status';\nreturn $input.all().map((item) => {\n  const { loanId, reminderDate, status, channel } = item.json;\n  const body = JSON.stringify({ loanId, reminderDate, status, channel });\n  const timestamp = Math.floor(Date.now() / 1000).toString();\n  const signature = 'v1=' + crypto.createHmac('sha256', secret).update(`${timestamp}.POST.${path}.${body}`).digest('hex');\n  return { json: { url: base + path, body, timestamp, signature, loanId } };\n});"
+      },
+      "id": "b7949fcb-a7d3-4ab1-9b8a-b1a3ac60459a",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}"
+      },
+      "id": "14d84a9a-6260-411e-9d1f-6d3e88dcaef2",
+      "name": "POST reminder status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Make failures loud: anything other than ok:true fails the execution, which triggers the\n// error workflow. Duplicates are fine (idempotent write-back).\nconst results = $input.all().map((i) => i.json);\nconst bad = results.filter((r) => r.ok !== true);\nif (bad.length) throw new Error(`Reminder write-back rejected: ${JSON.stringify(bad)}`);\nreturn [{ json: { written: results.length, duplicates: results.filter((r) => r.duplicate).length } }];"
+      },
+      "id": "b95fbb6b-39c0-46c8-a697-5498632c0569",
+      "name": "Check write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b48c8f52-5fe3-4f96-9fac-601e9160533b",
+      "name": "Run now (manual test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "Every day 09:00": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign overdue request": {
+      "main": [
+        [
+          {
+            "node": "GET overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET overdue loans": {
+      "main": [
+        [
+          {
+            "node": "One item per loan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per loan": {
+      "main": [
+        [
+          {
+            "node": "Send reminder (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder (mock)": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "POST reminder status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST reminder status": {
+      "main": [
+        [
+          {
+            "node": "Check write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual test)": {
+      "main": [
+        [
+          {
+            "node": "Sign overdue request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LLerrorHandler01",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "timezone": "UTC"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

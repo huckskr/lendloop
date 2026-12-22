@@ -1,0 +1,356 @@
+{
+  "id": "LLloanEvents0001",
+  "name": "LendLoop - Loan request notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "347a4a8a-39b7-4c12-a990-2ad58e8c7731",
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6f1d2c8e-3b7a-4f0e-9a51-2d4c1e7b9f30"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verifies the HMAC signature Convex puts on every loan event, rejects stale timestamps,\n// and drops events we already delivered (Convex retries on any non-2xx).\n// The secret comes from the n8n environment, never from this workflow JSON.\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_CONVEX_TO_N8N_SECRET;\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst ts = String(headers['x-lendloop-timestamp'] || '');\nconst sig = String(headers['x-lendloop-signature'] || '');\n\nlet raw = '';\ntry {\n  raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n} catch (e) {\n  raw = '';\n}\n\nconst reject = (reason) => [{ json: { valid: false, reason } }];\nif (!secret) return reject('secret not configured');\nif (!/^\\d{9,11}$/.test(ts) || !sig.startsWith('v1=')) return reject('missing signature');\nif (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return reject('stale timestamp');\n\nconst expected = 'v1=' + crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\nconst a = Buffer.from(expected), b = Buffer.from(sig);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return reject('bad signature');\n\nlet payload;\ntry { payload = JSON.parse(raw); } catch (e) { return reject('invalid json'); }\n\n// Idempotency on the n8n side: remember delivered event IDs for 7 days (production executions only).\nconst store = $getWorkflowStaticData('global');\nstore.delivered = store.delivered || {};\nconst weekAgo = Date.now() - 7 * 86400000;\nfor (const [k, t] of Object.entries(store.delivered)) if (t < weekAgo) delete store.delivered[k];\nconst duplicate = Boolean(store.delivered[payload.eventId]);\n\nreturn [{ json: { valid: true, duplicate, payload } }];"
+      },
+      "id": "9f34751d-a265-414d-a2a3-d4c888235270",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4d20b10b-2070-47c2-9673-d27fe551cfb2",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8848a2f7-6fc3-4502-9830-8f22ae4f0ea7",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8c0571ae-2560-47c0-ae04-9202cd32ca9b",
+              "leftValue": "={{ !$json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "70977d1d-bdf5-4c31-a985-50860c3c5a10",
+      "name": "New event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the message from the minimum fields Convex sent. Nothing else is looked up.\nconst p = $input.first().json.payload;\nconst tool = p.tool.name;\nconst who = p.counterpartyFirstName;\nconst dates = `${p.loan.startDate} to ${p.loan.endDate}`;\nconst text = {\n  'loan.requested': `${who} would like to borrow your ${tool} (${dates}). Open LendLoop to approve or decline.`,\n  'loan.approved': `Good news: ${who} approved your request for the ${tool} (${dates}).`,\n  'loan.declined': `${who} can't lend the ${tool} for ${dates} this time.`,\n  'loan.returned': `${who} marked the ${tool} as returned. Thanks for borrowing responsibly!`,\n  'loan.cancelled': `${who} cancelled their request for your ${tool} (${dates}).`,\n}[p.event];\nif (!text) throw new Error(`Unknown event type: ${p.event}`);\nreturn [{ json: {\n  eventId: p.eventId,\n  to: p.recipient.email,\n  subject: `LendLoop: ${tool}`,\n  text: `Hi ${p.recipient.firstName},\\n\\n${text}\\n\\nLendLoop`,\n} }];"
+      },
+      "id": "b9aba541-068f-42b1-8602-7b9c8788f2d2",
+      "name": "Compose message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// MOCK delivery channel. Swap this node for \"Send Email\" (SMTP credential), Slack or Discord.\n// Logs are masked so execution logs do not accumulate personal data.\nconst m = $input.first().json;\nconst masked = m.to.replace(/^(.).*(@.*)$/, '$1***$2');\nconsole.log(`[LendLoop notify] to=${masked} subject=\"${m.subject}\" event=${m.eventId}`);\nreturn [{ json: { eventId: m.eventId, delivered: true, channel: 'mock-log' } }];"
+      },
+      "id": "6a9445da-023e-4516-93c6-cbe4f268aa85",
+      "name": "Send notification (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Only after a successful send: remember the event so a retry from Convex is not sent twice.\nconst store = $getWorkflowStaticData('global');\nstore.delivered = store.delivered || {};\nconst { eventId } = $input.first().json;\nstore.delivered[eventId] = Date.now();\nreturn [{ json: { status: 'sent', eventId } }];"
+      },
+      "id": "1a0e00d2-0344-4f90-94ad-67999a3d08e6",
+      "name": "Remember delivery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'sent', eventId: $json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "fc5a1cd1-a03e-4ca9-ac60-1706740cf524",
+      "name": "Respond 200 sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"status\": \"duplicate\" }",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "6c535dd8-9f06-4294-9232-6f252d38894a",
+      "name": "Respond 200 duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"error\": \"unauthorized\" }",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "64a4566c-c706-47ab-8bb8-515e268cb1c5",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"error\": \"delivery failed\" }",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "ed460306-9e54-4f59-8cae-42e4252d8eb3",
+      "name": "Respond 500",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Loan notification failed: ' + ($json.error || 'unknown error') }}"
+      },
+      "id": "7ab0b489-e7c4-4c11-83df-28d5a89c52aa",
+      "name": "Fail execution",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "New event?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New event?": {
+      "main": [
+        [
+          {
+            "node": "Compose message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose message": {
+      "main": [
+        [
+          {
+            "node": "Send notification (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send notification (mock)": {
+      "main": [
+        [
+          {
+            "node": "Remember delivery",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 500": {
+      "main": [
+        [
+          {
+            "node": "Fail execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember delivery": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LLerrorHandler01",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

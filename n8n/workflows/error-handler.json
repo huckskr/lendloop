@@ -1,0 +1,49 @@
+{
+  "id": "LLerrorHandler01",
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "13f9c47c-d180-4f96-b0bc-372d3d1c5536",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Central error handler for both LendLoop workflows. MOCK alert: replace with Slack/email to on-call.\n// Only metadata is logged (workflow, node, message), never payload contents.\nconst e = $input.first().json;\nconst alert = {\n  workflow: e.workflow?.name,\n  node: e.execution?.lastNodeExecuted,\n  message: e.execution?.error?.message,\n  executionId: e.execution?.id,\n  url: e.execution?.url,\n  at: new Date().toISOString(),\n};\nconsole.error('[LendLoop ALERT] automation failure', JSON.stringify(alert));\nreturn [{ json: alert }];"
+      },
+      "id": "c140df4c-8db8-4eeb-ba6d-0fd583720d61",
+      "name": "Alert (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Alert (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}
