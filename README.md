@@ -132,6 +132,10 @@ npm run typecheck
 
 `convex/_generated` is committed so typecheck and tests work right after `npm install`. `npx convex dev` regenerates it.
 
+### Deploying to Vercel
+
+`vercel.json` runs `scripts/vercel-build.sh`, which pushes the Convex functions to the production deployment and then builds Next.js against it. Set these in the Vercel project: `CONVEX_DEPLOY_KEY` (Convex production deploy key), `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_JWT_ISSUER_DOMAIN`, and optionally `ADMIN_EMAILS`. The script copies the last two into the Convex deployment.
+
 ### Environment variables
 
 | Where | Name | Purpose |
