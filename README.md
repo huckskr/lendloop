@@ -134,7 +134,7 @@ npm run typecheck
 
 ### Deploying to Vercel
 
-`vercel.json` runs `scripts/vercel-build.sh`, which pushes the Convex functions to the production deployment and then builds Next.js against it. Set these in the Vercel project: `CONVEX_DEPLOY_KEY` (Convex production deploy key), `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_JWT_ISSUER_DOMAIN`, and optionally `ADMIN_EMAILS`. The script copies the last two into the Convex deployment.
+`vercel.json` runs `scripts/vercel-build.sh`, which pushes the Convex functions to the production deployment and then builds Next.js against it. The quickest path is the Convex and Clerk integrations from the Vercel Marketplace, which add `CONVEX_DEPLOY_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to the project. In Clerk, activate the Convex integration (it creates the `convex` JWT template). The script derives the Clerk issuer from the publishable key (or uses `CLERK_JWT_ISSUER_DOMAIN` if set) and copies it, plus the optional `ADMIN_EMAILS`, into the Convex deployment.
 
 ### Environment variables
 
