@@ -14,7 +14,9 @@ export function Header() {
               <path d="M17 17a5 5 0 1 0 0-10h-3" />
             </svg>
           </span>
-          Lend<span>Loop</span>
+          <span className="logo-text">
+            Lend<span>Loop</span>
+          </span>
         </Link>
         <nav>
           <Show when="signed-out">

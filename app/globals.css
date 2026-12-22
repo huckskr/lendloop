@@ -17,7 +17,7 @@ main > .container:last-child { padding-bottom: 48px; }
 .header-inner { max-width: 1080px; margin: 0 auto; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
 .header nav { display: flex; gap: 12px; align-items: center; }
 .logo { font-weight: 750; font-size: 19px; display: flex; align-items: center; gap: 8px; }
-.logo span:not(.logo-mark) { color: var(--brand); }
+.logo-text span { color: var(--brand); }
 .logo-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--brand); color: #fff; display: grid; place-items: center; }
 
 /* Hero */

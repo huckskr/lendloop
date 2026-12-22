@@ -60,7 +60,7 @@ export default function Home() {
         <section className="container">
           <div className="section-head">
             <h2>Available now</h2>
-            {tools && tools.length > 0 && <span className="muted small">{tools.length} tools</span>}
+            {tools && tools.length > 0 && <span className="muted small">{tools.length} {tools.length === 1 ? "tool" : "tools"}</span>}
           </div>
           {tools === undefined ? (
             <ul className="grid">
