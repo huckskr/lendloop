@@ -8,6 +8,13 @@ if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
   echo "CONVEX_DEPLOY_KEY is not set in the Vercel project. Add it under Settings > Environment Variables." >&2
   exit 1
 fi
+# The Convex Vercel integration provides both a deploy key and a short-lived-token config.
+# Prefer the deploy key: it doesn't depend on minting a Vercel OIDC token during the build.
+if [ -n "${CONVEX_DEPLOY_CONFIG:-}" ]; then
+  echo "[lendloop] Using CONVEX_DEPLOY_KEY (ignoring CONVEX_DEPLOY_CONFIG)"
+  unset CONVEX_DEPLOY_CONFIG
+fi
+
 # The Clerk issuer (Frontend API) is encoded in the publishable key: pk_<env>_<base64("domain$")>.
 # Deriving it means the Clerk Vercel integration's two env vars are all that's needed.
 if [ -z "${CLERK_JWT_ISSUER_DOMAIN:-}" ] && [ -n "${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}" ]; then
