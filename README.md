@@ -45,6 +45,7 @@ Stack: **Next.js 16 (App Router) · TypeScript · Clerk · Convex · n8n (self-h
 | `convex/lib/hmac.ts` | Shared HMAC-SHA256 sign/verify (Web Crypto, constant-time compare, 5-min replay window) |
 | `n8n/workflows/*.json` | Exported workflows (no secrets inside) |
 | `n8n/docker-compose.yml` | Self-hosted n8n |
+| `.github/workflows/ci.yml` | Typecheck, tests and a check that workflow JSON holds no inline secrets |
 | `convex/lendloop.test.ts` | 15 tests: RBAC, loan state machine, payload minimization, signatures, retries, idempotency |
 
 ### Data model
@@ -54,6 +55,8 @@ Stack: **Next.js 16 (App Router) · TypeScript · Clerk · Convex · n8n (self-h
 - **loans**: `toolId`, `borrowerId`, `lenderId`, `startDate`, `endDate` (inclusive, `YYYY-MM-DD`), `status`, timestamps.
 - **automationEvents**: per-loan audit trail of notifications and reminders, keyed by a unique `idempotencyKey`.
 
+Convex runs every mutation as a serializable transaction, so two lenders' clicks or a double-submitted request can't race past these checks (for example, two approvals for the same tool).
+
 Loan state machine (enforced server-side): `pending → approved | declined | cancelled`, `approved → returned`. One active loan per tool. Requests can't start in the past, can't exceed 30 days, and you can't borrow your own tool or send duplicate pending requests.
 
 ### Roles and rules
@@ -62,8 +65,8 @@ Loan state machine (enforced server-side): `pending → approved | declined | ca
 | --- | --- | --- |
 | Create / edit / delete **own** listings | ✅ | ✅ |
 | Request to borrow, cancel **own** pending request | ✅ | ✅ |
-| Approve / decline / mark returned on requests for **own** tools | ✅ | ✅ (own tools only) |
-| Remove **any** listing | ❌ | ✅ |
+| Approve / decline requests and mark loans returned on **own** tools (the lender confirms the return) | ✅ | ✅ (own tools only) |
+| Remove **any** listing (not while it's out on loan) | ❌ | ✅ |
 | View **all** loans | ❌ | ✅ |
 | Mark a lender **Trusted Lender** | ❌ | ✅ |
 
@@ -126,6 +129,8 @@ npm run dev               # http://localhost:3000 (keep `npx convex dev` running
 npm test                  # Convex tests (convex-test + vitest)
 npm run typecheck
 ```
+
+`convex/_generated` is committed so typecheck and tests work right after `npm install`. `npx convex dev` regenerates it.
 
 ### Environment variables
 

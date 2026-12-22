@@ -13,7 +13,7 @@ import { CATEGORY_LABELS, CONDITION_LABELS, errorMessage, type Category } from "
 type Tab = "browse" | "listings" | "requests" | "incoming" | "admin";
 
 export default function Dashboard() {
-  const { isLoading, me } = useStoreUser();
+  const { isLoading, me, error } = useStoreUser();
   const [tab, setTab] = useState<Tab>("browse");
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -39,7 +39,9 @@ export default function Dashboard() {
     <>
       <Header />
       <main className="container">
-        {isLoading || !me ? (
+        {error ? (
+          <div className="notice notice-error">{error}</div>
+        ) : isLoading || !me ? (
           <p className="muted">Loading…</p>
         ) : (
           <>

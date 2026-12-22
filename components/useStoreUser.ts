@@ -9,10 +9,17 @@ export function useStoreUser() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const store = useMutation(api.users.store);
   const [stored, setStored] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!isAuthenticated) return;
-    store({}).then(() => setStored(true));
+    store({})
+      .then(() => setStored(true))
+      .catch(() => setError("We couldn't load your profile. Please refresh the page."));
   }, [isAuthenticated, store]);
   const me = useQuery(api.users.me, stored ? {} : "skip");
-  return { isLoading: isLoading || (isAuthenticated && (!stored || me === undefined)), me: me ?? null };
+  return {
+    isLoading: !error && (isLoading || (isAuthenticated && (!stored || me === undefined))),
+    me: me ?? null,
+    error,
+  };
 }
