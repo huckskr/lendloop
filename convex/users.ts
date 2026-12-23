@@ -151,7 +151,7 @@ export const auditLog = query({
           _id: e._id,
           at: e._creationTime,
           action: e.action,
-          actor: actor ? firstName(actor.name) : "ops (CLI)",
+          actor: actor ? firstName(actor.name) : "system",
           detail: e.detail,
         };
       }),
