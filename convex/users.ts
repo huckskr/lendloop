@@ -1,5 +1,7 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import { getCurrentUser, requireAdmin, firstName } from "./lib/auth";
 import { audit } from "./lib/audit";
 
@@ -10,43 +12,67 @@ function adminEmails(): string[] {
     .filter(Boolean);
 }
 
+/** Profile changes come from two trusted places only: the verified JWT, or Clerk's Backend API (see clerkSync.ts). */
+async function applyProfile(
+  ctx: MutationCtx,
+  user: Doc<"users">,
+  profile: { name?: string; email?: string; emailVerified?: boolean },
+) {
+  const patch: Partial<Doc<"users">> = {};
+  if (profile.name && profile.name !== user.name) patch.name = profile.name.slice(0, 80);
+  const email = profile.email?.toLowerCase();
+  if (email && email !== user.email) patch.email = email;
+  // Admin bootstrap: only a *verified* email listed in the ADMIN_EMAILS env var can become admin.
+  if (email && profile.emailVerified === true && adminEmails().includes(email) && user.role !== "admin") {
+    patch.role = "admin";
+    await audit(ctx, { action: "role.changed", targetType: "user", targetId: user._id, detail: "user -> admin (ADMIN_EMAILS)" });
+  }
+  if (Object.keys(patch).length) await ctx.db.patch(user._id, patch);
+}
+
+const PROFILE_SYNC_EVERY_MS = 60 * 60 * 1000;
+
 /** Called by the client after sign-in. Upserts the user from the verified JWT claims only. */
 export const store = mutation({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Called store without authentication");
-    const email = identity.email?.toLowerCase();
-    const name = identity.name ?? identity.givenName ?? email?.split("@")[0] ?? "Neighbour";
-    // Admin bootstrap: only a *verified* email listed in the ADMIN_EMAILS env var can become admin.
-    const isBootstrapAdmin = !!email && identity.emailVerified === true && adminEmails().includes(email);
+    const profile = { name: identity.name ?? identity.givenName, email: identity.email, emailVerified: identity.emailVerified };
 
-    const existing = await ctx.db
+    let user = await ctx.db
       .query("users")
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
-    if (existing) {
-      const patch: Partial<typeof existing> = {};
-      if (existing.name !== name) patch.name = name;
-      if (existing.email !== email) patch.email = email;
-      if (isBootstrapAdmin && existing.role !== "admin") {
-        patch.role = "admin";
-        await audit(ctx, { action: "role.changed", targetType: "user", targetId: existing._id, detail: "user -> admin (ADMIN_EMAILS)" });
-      }
-      if (Object.keys(patch).length) await ctx.db.patch(existing._id, patch);
-      return existing._id;
+    if (!user) {
+      const userId = await ctx.db.insert("users", {
+        tokenIdentifier: identity.tokenIdentifier,
+        name: "Neighbour",
+        role: "user",
+        trustedLender: false,
+      });
+      user = (await ctx.db.get(userId))!;
     }
-    const userId = await ctx.db.insert("users", {
-      tokenIdentifier: identity.tokenIdentifier,
-      name,
-      email,
-      role: isBootstrapAdmin ? "admin" : "user",
-      trustedLender: false,
-    });
-    if (isBootstrapAdmin) {
-      await audit(ctx, { action: "role.changed", targetType: "user", targetId: userId, detail: "new user -> admin (ADMIN_EMAILS)" });
+    await applyProfile(ctx, user, profile);
+
+    // Clerk's default session token carries no name or email (data minimization), so we fetch them
+    // server-side from Clerk's Backend API, at most once an hour per user.
+    const missing = !profile.email || !profile.name;
+    const stale = !user.profileSyncedAt || Date.now() - user.profileSyncedAt > PROFILE_SYNC_EVERY_MS;
+    if (missing && stale && process.env.CLERK_SECRET_KEY) {
+      await ctx.db.patch(user._id, { profileSyncedAt: Date.now() });
+      await ctx.scheduler.runAfter(0, internal.clerkSync.syncProfile, { userId: user._id, clerkUserId: identity.subject });
     }
-    return userId;
+    return user._id;
+  },
+});
+
+/** Internal: apply a profile fetched from Clerk's Backend API. */
+export const applyClerkProfile = internalMutation({
+  args: { userId: v.id("users"), name: v.optional(v.string()), email: v.optional(v.string()), emailVerified: v.boolean() },
+  handler: async (ctx, { userId, ...profile }) => {
+    const user = await ctx.db.get(userId);
+    if (user) await applyProfile(ctx, user, profile);
   },
 });
 

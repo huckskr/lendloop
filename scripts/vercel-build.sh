@@ -30,5 +30,7 @@ echo "Using Clerk issuer $CLERK_JWT_ISSUER_DOMAIN"
 # Convex reads these at runtime; keep them in sync from the single place they are configured.
 npx convex env set CLERK_JWT_ISSUER_DOMAIN "$CLERK_JWT_ISSUER_DOMAIN"
 if [ -n "${ADMIN_EMAILS:-}" ]; then npx convex env set ADMIN_EMAILS "$ADMIN_EMAILS"; fi
+# Lets Convex read name/email from Clerk's Backend API (the default session token carries neither).
+if [ -n "${CLERK_SECRET_KEY:-}" ]; then npx convex env set CLERK_SECRET_KEY "$CLERK_SECRET_KEY" >/dev/null && echo "Set CLERK_SECRET_KEY on Convex"; fi
 
 npx convex deploy --cmd 'npm run build'

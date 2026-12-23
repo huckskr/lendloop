@@ -44,7 +44,7 @@ flowchart LR
 | `n8n/workflows/*.json` | Exported workflows (no secrets inside) |
 | `n8n/docker-compose.yml` | Self-hosted n8n |
 | `.github/workflows/ci.yml` | Typecheck, tests and a check that workflow JSON holds no inline secrets |
-| `convex/lendloop.test.ts` | 18 tests: RBAC, loan state machine, payload minimization, signatures, retries, idempotency |
+| `convex/lendloop.test.ts` | 20 tests: RBAC, loan state machine, payload minimization, signatures, retries, idempotency |
 
 ### Data model
 
@@ -68,7 +68,7 @@ Loan state machine (enforced server-side): `pending → approved | declined | ca
 | View **all** loans | ❌ | ✅ |
 | Mark a lender **Trusted Lender** | ❌ | ✅ |
 
-Admins are bootstrapped from the `ADMIN_EMAILS` Convex env var, and only when Clerk reports the email as **verified**. They can also be set from the CLI with the internal mutation `users:setRole`, which no client can call.
+Admins are bootstrapped from the `ADMIN_EMAILS` Convex env var, and only when Clerk reports the email as **verified** (from the JWT, or from Clerk's Backend API when the token doesn't carry it). They can also be set from the CLI with the internal mutation `users:setRole`, which no client can call.
 
 ### Extras beyond the brief
 
@@ -142,7 +142,7 @@ npm run typecheck
 
 ### Deploying to Vercel
 
-`vercel.json` runs `scripts/vercel-build.sh`, which pushes the Convex functions to the production deployment and then builds Next.js against it. The quickest path is the Convex and Clerk integrations from the Vercel Marketplace, which add `CONVEX_DEPLOY_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to the project. In Clerk, activate the Convex integration (it creates the `convex` JWT template). The script derives the Clerk issuer from the publishable key (or uses `CLERK_JWT_ISSUER_DOMAIN` if set) and copies it, plus the optional `ADMIN_EMAILS`, into the Convex deployment.
+`vercel.json` runs `scripts/vercel-build.sh`, which pushes the Convex functions to the production deployment and then builds Next.js against it. The quickest path is the Convex and Clerk integrations from the Vercel Marketplace, which add `CONVEX_DEPLOY_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to the project. In Clerk, activate the Convex integration. The script derives the Clerk issuer from the publishable key (or uses `CLERK_JWT_ISSUER_DOMAIN` if set) and copies it, plus `CLERK_SECRET_KEY` and the optional `ADMIN_EMAILS`, into the Convex deployment.
 
 ### Environment variables
 
@@ -152,6 +152,7 @@ npm run typecheck
 | `.env.local` | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk |
 | Convex env | `CLERK_JWT_ISSUER_DOMAIN` | Clerk issuer used to verify JWTs |
 | Convex env | `ADMIN_EMAILS` | Verified emails that become admin |
+| Convex env | `CLERK_SECRET_KEY` | Optional. Clerk's default session token has no name or email, so Convex reads them server-side from Clerk's Backend API (at most hourly per user, `convex/clerkSync.ts`) |
 | Convex env | `N8N_LOAN_EVENTS_WEBHOOK_URL` | n8n production webhook URL |
 | Convex env | `CONVEX_TO_N8N_SECRET` | HMAC secret, Convex → n8n |
 | Convex env | `N8N_TO_CONVEX_SECRET` | HMAC secret, n8n → Convex |

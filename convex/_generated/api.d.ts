@@ -1,6 +1,7 @@
 /* eslint-disable */
 import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
 import type * as automation from "../automation.js";
+import type * as clerkSync from "../clerkSync.js";
 import type * as http from "../http.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
@@ -13,6 +14,7 @@ import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 declare const fullApi: ApiFromModules<{
   "automation": typeof automation;
+  "clerkSync": typeof clerkSync;
   "http": typeof http;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;

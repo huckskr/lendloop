@@ -319,3 +319,61 @@ describe("abuse limits and audit trail", () => {
     expect(await t.query(api.tools.listPublic, {})).toHaveLength(5);
   });
 });
+
+describe("profile sync from Clerk's Backend API", () => {
+  beforeEach(() => {
+    vi.stubEnv("ADMIN_EMAILS", "zoe@example.com");
+    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_dummy");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function clerkUser(verified: boolean) {
+    return {
+      first_name: "Zoe",
+      last_name: "Park",
+      primary_email_address_id: "em_1",
+      email_addresses: [
+        { id: "em_0", email_address: "old@example.com", verification: { status: "verified" } },
+        { id: "em_1", email_address: "Zoe@Example.com", verification: { status: verified ? "verified" : "unverified" } },
+      ],
+    };
+  }
+
+  it("fills name and email when the session token has neither, and bootstraps a verified admin", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(clerkUser(true)), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const t = convexTest(schema, modules);
+    const zoe = t.withIdentity({ subject: "user_zoe" });
+    await zoe.mutation(api.users.store, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.clerk.com/v1/users/user_zoe");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk_test_dummy");
+    expect(await zoe.query(api.users.me, {})).toMatchObject({ name: "Zoe Park", role: "admin" });
+    const log = await zoe.query(api.users.auditLog, {});
+    expect(log[0]).toMatchObject({ action: "role.changed" });
+
+    // A second sign-in within the hour does not call Clerk again and keeps the synced profile.
+    await zoe.mutation(api.users.store, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await zoe.query(api.users.me, {})).toMatchObject({ name: "Zoe Park" });
+    vi.useRealTimers();
+  });
+
+  it("does not grant admin when Clerk reports the email as unverified", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(clerkUser(false)), { status: 200 })));
+    const t = convexTest(schema, modules);
+    const zoe = t.withIdentity({ subject: "user_zoe" });
+    await zoe.mutation(api.users.store, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await zoe.query(api.users.me, {})).toMatchObject({ name: "Zoe Park", role: "user" });
+    vi.useRealTimers();
+  });
+});
